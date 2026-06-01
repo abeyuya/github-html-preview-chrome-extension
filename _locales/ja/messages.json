@@ -13,5 +13,8 @@
   },
   "previewTitle": {
     "message": "HTML プレビュー表示を切り替える"
+  },
+  "loadingPreview": {
+    "message": "プレビューを生成中…"
   }
 }
