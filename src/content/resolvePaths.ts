@@ -40,6 +40,26 @@ export function rawBaseUrl(loc: BlobLocation): string {
 }
 
 /**
+ * Directory URL on github.com's blob view that relative page links resolve
+ * against, e.g. `https://github.com/owner/repo/blob/ref/dir/`. Relative `<a>`
+ * links in the preview are rewritten against this so clicking them lands on the
+ * linked file's GitHub blob page (where it can be previewed again) instead of a
+ * raw.githubusercontent.com plain-text URL.
+ */
+export function blobBaseUrl(loc: BlobLocation): string {
+  const [owner, repo, ref] = [loc.owner, loc.repo, loc.ref].map((s) =>
+    encodeURIComponent(s)
+  );
+  const dir = loc.dir
+    ? loc.dir
+        .split("/")
+        .map((s) => encodeURIComponent(s))
+        .join("/") + "/"
+    : "";
+  return `https://github.com/${owner}/${repo}/blob/${ref}/${dir}`;
+}
+
+/**
  * The raw.githubusercontent.com prefix that scopes which runtime requests the
  * preview is allowed to proxy: the repo + ref root of the previewed file.
  * Requests outside this prefix are refused so previewed scripts cannot read

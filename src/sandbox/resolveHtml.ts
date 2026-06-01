@@ -6,7 +6,11 @@
  * content script: the sandbox CSP has no `base-uri` restriction, so injecting
  * a cross-origin <base> here does not trip github.com's `base-uri 'self'`.
  */
-export function resolveHtml(html: string, base: string): string {
+export function resolveHtml(
+  html: string,
+  base: string,
+  htmlBase: string
+): string {
   const doc = new DOMParser().parseFromString(html, "text/html");
 
   injectBase(doc, base);
@@ -16,6 +20,9 @@ export function resolveHtml(html: string, base: string): string {
   rewriteAttribute(doc, "script[src]", "src", base);
   rewriteAttribute(doc, "img[src]", "src", base);
   rewriteAttribute(doc, "source[src]", "src", base);
+  rewriteAnchors(doc, htmlBase);
+  injectStyleInliner(doc, base);
+  injectFragmentScroller(doc);
   injectHeightReporter(doc);
 
   return "<!DOCTYPE html>\n" + doc.documentElement.outerHTML;
@@ -56,6 +63,85 @@ function injectFetchProxy(doc: Document, base: string): void {
   const script = doc.createElement("script");
   script.textContent = fetchProxySource(scope);
   head.insertBefore(script, head.firstChild);
+}
+
+/**
+ * Inject a shim that turns the page's same-repo relative stylesheets into inline
+ * `<style>`. A relative `<link rel="stylesheet">` is rewritten to a
+ * raw.githubusercontent.com URL by `rewriteAttribute`, but raw serves CSS as
+ * `text/plain` with `X-Content-Type-Options: nosniff`, so the browser refuses to
+ * apply it as a stylesheet and the page renders unstyled. Fetching the bytes
+ * (through the fetch proxy above, so private repos work) and inlining them as a
+ * `<style>` sidesteps the content-type check. Out-of-scope stylesheets (e.g. a
+ * CDN) load natively and are left untouched.
+ */
+function injectStyleInliner(doc: Document, base: string): void {
+  const scope = rawScopeFromBase(base);
+  if (!scope) return;
+  const head = doc.head;
+  if (!head) return;
+  const script = doc.createElement("script");
+  script.textContent = `(function () {
+  var SCOPE = ${JSON.stringify(scope)};
+  function inline(link) {
+    var href = link.href;
+    if (typeof href !== "string" || href.indexOf(SCOPE) !== 0) return;
+    fetch(href).then(function (r) {
+      if (!r.ok) throw new Error("status " + r.status);
+      return r.text();
+    }).then(function (css) {
+      var style = document.createElement("style");
+      if (link.media) style.media = link.media;
+      style.textContent = css;
+      if (link.parentNode) link.parentNode.replaceChild(style, link);
+    }).catch(function () {});
+  }
+  function run() {
+    var links = document.querySelectorAll('link[rel~="stylesheet"][href]');
+    for (var i = 0; i < links.length; i++) inline(links[i]);
+  }
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", run);
+  } else {
+    run();
+  }
+})();`;
+  // Runs after the fetch proxy (inserted at head start) so its proxied fetch is
+  // already in place; appended so it sees the document's <link> elements.
+  head.appendChild(script);
+}
+
+/**
+ * Inject a delegated click handler that scrolls to in-page fragment targets
+ * (`<a href="#id">`) instead of navigating. The injected `<base>` points at
+ * raw.githubusercontent.com, so a bare fragment link would otherwise resolve to
+ * a cross-document raw URL and navigate away from the preview. Handling the
+ * click directly keeps fragment links (tables of contents, "back to top", etc.)
+ * working regardless of the base.
+ */
+function injectFragmentScroller(doc: Document): void {
+  const script = doc.createElement("script");
+  script.textContent = `(function () {
+  document.addEventListener("click", function (e) {
+    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey ||
+        e.shiftKey || e.altKey) return;
+    var node = e.target;
+    var a = node && node.closest ? node.closest("a[href]") : null;
+    if (!a) return;
+    var href = a.getAttribute("href");
+    if (!href || href.charAt(0) !== "#") return;
+    e.preventDefault();
+    var id = decodeURIComponent(href.slice(1));
+    if (id === "") { window.scrollTo(0, 0); return; }
+    var target = document.getElementById(id);
+    if (!target) {
+      var named = document.getElementsByName(id);
+      target = named && named.length ? named[0] : null;
+    }
+    if (target) target.scrollIntoView();
+  });
+})();`;
+  (doc.body ?? doc.documentElement).appendChild(script);
 }
 
 // Posts the rendered document height up to the sandbox page so the overlay
@@ -186,6 +272,33 @@ function rewriteAttribute(
     if (!value || !isRelative(value)) continue;
     try {
       el.setAttribute(attr, new URL(value, base).href);
+    } catch {
+      // Leave the original value if it cannot be resolved.
+    }
+  }
+}
+
+/**
+ * Rewrite relative `<a>` / `<area>` links to absolute github.com blob URLs and
+ * make them open in a new tab.
+ *
+ * Without this, the injected `<base>` (which points at raw.githubusercontent.com
+ * so subresources resolve) also governs link navigation, so a relative link like
+ * `../other.html` resolves to a raw plain-text URL and clicking it breaks the
+ * preview. Resolving against the blob base instead lands the user on the linked
+ * file's GitHub page (where it can be previewed again). `target="_blank"` (with
+ * the iframe's `allow-popups-to-escape-sandbox`) opens it as a normal tab rather
+ * than navigating the opaque-origin sandbox to it. Pure-fragment links (`#id`)
+ * are left to `injectFragmentScroller`.
+ */
+function rewriteAnchors(doc: Document, htmlBase: string): void {
+  for (const el of Array.from(doc.querySelectorAll("a[href], area[href]"))) {
+    const value = el.getAttribute("href");
+    if (!value || !isRelative(value)) continue;
+    try {
+      el.setAttribute("href", new URL(value, htmlBase).href);
+      el.setAttribute("target", "_blank");
+      el.setAttribute("rel", "noopener noreferrer");
     } catch {
       // Leave the original value if it cannot be resolved.
     }

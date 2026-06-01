@@ -51,11 +51,14 @@
       <p>上にロゴ画像が表示されていれば、<code>./logo.png</code> が相対パスから
       正しく解決・読み込みできています。</p>
       <p>
-        ※ <code>&lt;img&gt;</code> など画像は相対解決後そのまま表示されますが、
-        <code>&lt;link rel="stylesheet"&gt;</code> や <code>&lt;script src&gt;</code> で読み込む
-        CSS / JS は raw が <code>text/plain</code> + <code>nosniff</code> で返すためブラウザが
-        適用を拒否します。スタイルや動的処理はこのページのようにインラインで記述するか、
-        CDN の絶対 URL を利用してください（Swagger UI サンプル参照）。
+        ※ <code>&lt;img&gt;</code> など画像は相対解決後そのまま表示されます。
+        <code>&lt;link rel="stylesheet"&gt;</code> の相対 CSS は内容を取得して
+        <code>&lt;style&gt;</code> にインライン化されるため適用されます
+        （relative-css-and-links サンプル参照）。一方
+        <code>&lt;script src&gt;</code> で読み込む相対 JS は raw が
+        <code>text/plain</code> + <code>nosniff</code> で返すためブラウザが実行を
+        拒否します。動的処理はこのページのようにインラインで記述するか、CDN の絶対 URL を
+        利用してください（Swagger UI サンプル参照）。
       </p>
     </div>
   </body>
