@@ -1,0 +1,49 @@
+/*
+ * 外部の相対パス CSS。
+ * これが適用されれば、ページは下記の派手な見た目になる。
+ * 拡張機能のプレビューでは raw が text/plain + nosniff で返すため、
+ * ブラウザが適用を拒否し、この CSS は効かない（= 問題の再現）。
+ */
+
+:root {
+  color-scheme: light dark;
+}
+
+body {
+  color: #1f2328;
+  background: linear-gradient(135deg, #fff1e6 0%, #ffe0c2 100%);
+}
+
+h1 {
+  margin-top: 0;
+  color: #bc4c00;
+  border-bottom: 3px solid #fb8500;
+  padding-bottom: 0.3rem;
+}
+
+h2 {
+  color: #0969da;
+}
+
+.badge {
+  display: inline-block;
+  padding: 0.75rem 1rem;
+  border: 2px solid #1a7f37;
+  border-radius: 8px;
+  background: #dafbe1;
+  color: #1a7f37;
+  font-weight: 600;
+}
+
+.note {
+  border-left: 4px solid #cf222e;
+  padding: 0.5rem 1rem;
+  background: #ffebe9;
+  border-radius: 0 6px 6px 0;
+}
+
+code {
+  background: rgba(0, 0, 0, 0.06);
+  padding: 0.1em 0.3em;
+  border-radius: 4px;
+}
