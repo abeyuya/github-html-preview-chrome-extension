@@ -47,16 +47,16 @@ export function rawBaseUrl(loc: BlobLocation): string {
  * raw.githubusercontent.com plain-text URL.
  */
 export function blobBaseUrl(loc: BlobLocation): string {
-  const [owner, repo, ref] = [loc.owner, loc.repo, loc.ref].map((s) =>
-    encodeURIComponent(s)
-  );
-  const dir = loc.dir
-    ? loc.dir
-        .split("/")
-        .map((s) => encodeURIComponent(s))
-        .join("/") + "/"
-    : "";
-  return `https://github.com/${owner}/${repo}/blob/${ref}/${dir}`;
+  // Mirrors rawBaseUrl's segment encoding so the two stay in lock-step; only the
+  // host and the `blob` infix differ.
+  const segments = [
+    loc.owner,
+    loc.repo,
+    "blob",
+    loc.ref,
+    ...(loc.dir ? loc.dir.split("/") : []),
+  ].map((s) => encodeURIComponent(s));
+  return `https://github.com/${segments.join("/")}/`;
 }
 
 /**

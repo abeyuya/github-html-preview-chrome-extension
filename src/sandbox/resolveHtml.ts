@@ -131,12 +131,23 @@ function injectFragmentScroller(doc: Document): void {
     var href = a.getAttribute("href");
     if (!href || href.charAt(0) !== "#") return;
     e.preventDefault();
-    var id = decodeURIComponent(href.slice(1));
-    if (id === "") { window.scrollTo(0, 0); return; }
-    var target = document.getElementById(id);
-    if (!target) {
-      var named = document.getElementsByName(id);
-      target = named && named.length ? named[0] : null;
+    var raw = href.slice(1);
+    if (raw === "") { window.scrollTo(0, 0); return; }
+    // Match the browser's own fragment lookup order: the literal fragment
+    // first, then its percent-decoded form. Guard the decode so a malformed
+    // escape (e.g. "#50%off") does not throw and silently swallow the click.
+    var ids = [raw];
+    try {
+      var decoded = decodeURIComponent(raw);
+      if (decoded !== raw) ids.push(decoded);
+    } catch (_) {}
+    var target = null;
+    for (var i = 0; i < ids.length && !target; i++) {
+      target = document.getElementById(ids[i]);
+      if (!target) {
+        var named = document.getElementsByName(ids[i]);
+        target = named && named.length ? named[0] : null;
+      }
     }
     if (target) target.scrollIntoView();
   });
