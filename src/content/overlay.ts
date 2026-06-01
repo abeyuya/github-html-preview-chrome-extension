@@ -8,8 +8,19 @@ const SANDBOX_URL = chrome.runtime.getURL("src/sandbox/index.html");
 
 const OVERLAY_ID = "ghp-preview-overlay";
 
+// Cap how long the render waits on stylesheet prefetch. Since render is gated on
+// the prefetch (to style the first paint), a slow/hung stylesheet must not stall
+// the whole preview: on timeout we render without it, and resolveHtml's runtime
+// fallback fetches it inside the iframe instead (a brief flash for that sheet
+// only, rather than a blank preview).
+const PREFETCH_TIMEOUT_MS = 3000;
+
 let overlay: HTMLIFrameElement | null = null;
 let pending: { html: string; base: string; htmlBase: string } | null = null;
+// Same-repo stylesheet contents, fetched before render so the previewed HTML
+// can be styled on first paint (no flash of unstyled content). Keyed by the
+// absolute raw.githubusercontent.com URL, matching resolveHtml's data-ghp-href.
+let pendingCss: Promise<Record<string, string>> | null = null;
 let currentLocation: BlobLocation | null = null;
 let hiddenElements: { el: HTMLElement; previousDisplay: string }[] = [];
 let messageListener: ((event: MessageEvent) => void) | null = null;
@@ -63,6 +74,9 @@ export function showPreview(
   hidePreview();
   pending = { html, base, htmlBase: blobBaseUrl(loc) };
   currentLocation = loc;
+  // Kick off stylesheet prefetch immediately, in parallel with the sandbox
+  // iframe loading, so it is usually ready by the time we post "render".
+  pendingCss = prefetchStylesheets(html, base, loc);
 
   overlay = document.createElement("iframe");
   overlay.id = OVERLAY_ID;
@@ -75,16 +89,23 @@ export function showPreview(
     if (data.source !== "github-html-preview") return;
 
     if (data.type === "ready" && pending !== null) {
-      overlay?.contentWindow?.postMessage(
-        {
-          source: "github-html-preview",
-          type: "render",
-          html: pending.html,
-          base: pending.base,
-          htmlBase: pending.htmlBase,
-        },
-        "*"
-      );
+      const p = pending;
+      const target = overlay?.contentWindow;
+      (pendingCss ?? Promise.resolve({})).then((cssContents) => {
+        // Bail if the preview was torn down while the prefetch was in flight.
+        if (overlay?.contentWindow !== target || target == null) return;
+        target.postMessage(
+          {
+            source: "github-html-preview",
+            type: "render",
+            html: p.html,
+            base: p.base,
+            htmlBase: p.htmlBase,
+            cssContents,
+          },
+          "*"
+        );
+      });
     }
 
     if (data.type === "resource-request") {
@@ -153,6 +174,59 @@ async function handleResourceRequest(id: unknown, url: unknown): Promise<void> {
   }
 }
 
+/**
+ * Fetch the previewed page's same-repo (in-scope) stylesheets up front, using
+ * the page's GitHub session, so resolveHtml can inline them into the initial
+ * srcdoc and the preview is styled on first paint. Out-of-scope stylesheets
+ * (e.g. a CDN) are skipped — they load natively in the iframe. Never rejects;
+ * any stylesheet that cannot be fetched is simply omitted (resolveHtml falls
+ * back to fetching it at runtime).
+ */
+async function prefetchStylesheets(
+  html: string,
+  base: string,
+  loc: BlobLocation
+): Promise<Record<string, string>> {
+  const out: Record<string, string> = {};
+  let doc: Document;
+  try {
+    doc = new DOMParser().parseFromString(html, "text/html");
+  } catch {
+    return out;
+  }
+
+  const links = Array.from(
+    doc.querySelectorAll('link[rel~="stylesheet"][href]')
+  );
+  await Promise.all(
+    links.map(async (link) => {
+      const href = link.getAttribute("href");
+      if (!href) return;
+      let abs: string;
+      try {
+        abs = new URL(href, base).href;
+      } catch {
+        return;
+      }
+      const target = authenticatedRawUrl(abs, loc);
+      if (!target) return; // out of scope -> left to native loading
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), PREFETCH_TIMEOUT_MS);
+      try {
+        const res = await fetch(target, { signal: controller.signal });
+        if (!res.ok) return;
+        out[abs] = await res.text();
+      } catch {
+        // Timed out or failed: leave it out; resolveHtml's runtime fallback
+        // fetches it inside the iframe instead.
+      } finally {
+        clearTimeout(timer);
+      }
+    })
+  );
+  return out;
+}
+
 export function hidePreview(): void {
   if (messageListener) {
     window.removeEventListener("message", messageListener);
@@ -167,6 +241,7 @@ export function hidePreview(): void {
   }
   hiddenElements = [];
   pending = null;
+  pendingCss = null;
   currentLocation = null;
 }
 
