@@ -21,7 +21,7 @@ export function resolveHtml(
   rewriteAttribute(doc, "img[src]", "src", base);
   rewriteAttribute(doc, "source[src]", "src", base);
   rewriteAnchors(doc, htmlBase);
-  injectStyleInliner(doc, base);
+  inlineStylesheets(doc, base);
   injectFragmentScroller(doc);
   injectHeightReporter(doc);
 
@@ -66,38 +66,75 @@ function injectFetchProxy(doc: Document, base: string): void {
 }
 
 /**
- * Inject a shim that turns the page's same-repo relative stylesheets into inline
- * `<style>`. A relative `<link rel="stylesheet">` is rewritten to a
- * raw.githubusercontent.com URL by `rewriteAttribute`, but raw serves CSS as
- * `text/plain` with `X-Content-Type-Options: nosniff`, so the browser refuses to
- * apply it as a stylesheet and the page renders unstyled. Fetching the bytes
- * (through the fetch proxy above, so private repos work) and inlining them as a
- * `<style>` sidesteps the content-type check. Out-of-scope stylesheets (e.g. a
- * CDN) load natively and are left untouched.
+ * Turn the page's same-repo relative stylesheets into inline `<style>`. A
+ * relative `<link rel="stylesheet">` resolves to a raw.githubusercontent.com URL,
+ * but raw serves CSS as `text/plain` with `X-Content-Type-Options: nosniff`, so
+ * the browser refuses to apply it as a stylesheet and the page renders unstyled.
+ *
+ * Each in-scope stylesheet is handled in two parts:
+ *  1. Statically: its absolute URL is stashed on `data-ghp-href` and `href` is
+ *     removed, so the serialized srcdoc never triggers a (doomed) native
+ *     stylesheet load — avoiding a wasted request and a console error.
+ *  2. At runtime: the injected script re-fetches each stashed URL through the
+ *     fetch proxy (so private repos work) and inlines the bytes as `<style>`,
+ *     sidestepping the content-type check. Relative `url(...)` references inside
+ *     the CSS are rewritten to absolute URLs against the stylesheet's own
+ *     location first, because an inline `<style>` would otherwise resolve them
+ *     against the document base (the HTML file's directory) rather than the CSS
+ *     file's directory.
+ *
+ * Out-of-scope stylesheets (e.g. a CDN) keep their `href` and load natively.
  */
-function injectStyleInliner(doc: Document, base: string): void {
+function inlineStylesheets(doc: Document, base: string): void {
   const scope = rawScopeFromBase(base);
   if (!scope) return;
+
+  let any = false;
+  for (const link of Array.from(
+    doc.querySelectorAll('link[rel~="stylesheet"][href]')
+  )) {
+    const href = link.getAttribute("href");
+    if (!href) continue;
+    let abs: string;
+    try {
+      abs = new URL(href, base).href;
+    } catch {
+      continue;
+    }
+    if (!abs.startsWith(scope)) continue; // leave CDN / out-of-scope native
+    link.setAttribute("data-ghp-href", abs);
+    link.removeAttribute("href"); // stop the browser's doomed native load
+    any = true;
+  }
+  if (!any) return;
+
   const head = doc.head;
   if (!head) return;
   const script = doc.createElement("script");
   script.textContent = `(function () {
-  var SCOPE = ${JSON.stringify(scope)};
+  function absolutizeUrls(css, baseUrl) {
+    return css.replace(/url\\(\\s*(['"]?)([^'")]+)\\1\\s*\\)/g, function (m, q, u) {
+      var t = u.trim();
+      if (t === "" || /^(?:[a-z][a-z0-9+.-]*:|\\/\\/|#)/i.test(t)) return m;
+      try { return "url(" + q + new URL(t, baseUrl).href + q + ")"; }
+      catch (e) { return m; }
+    });
+  }
   function inline(link) {
-    var href = link.href;
-    if (typeof href !== "string" || href.indexOf(SCOPE) !== 0) return;
+    var href = link.getAttribute("data-ghp-href");
+    if (!href) return;
     fetch(href).then(function (r) {
       if (!r.ok) throw new Error("status " + r.status);
       return r.text();
     }).then(function (css) {
       var style = document.createElement("style");
       if (link.media) style.media = link.media;
-      style.textContent = css;
+      style.textContent = absolutizeUrls(css, href);
       if (link.parentNode) link.parentNode.replaceChild(style, link);
     }).catch(function () {});
   }
   function run() {
-    var links = document.querySelectorAll('link[rel~="stylesheet"][href]');
+    var links = document.querySelectorAll("link[data-ghp-href]");
     for (var i = 0; i < links.length; i++) inline(links[i]);
   }
   if (document.readyState === "loading") {

@@ -34,7 +34,11 @@ function render(html: string): void {
   // origin still loads CORS-enabled assets from raw.githubusercontent.com.
   // `allow-popups-to-escape-sandbox` lets links the preview opens in a new tab
   // (rewritten relative `<a>` links target github.com's blob view) load as a
-  // normal, un-sandboxed page rather than an opaque-origin sandboxed one.
+  // normal, un-sandboxed page rather than an opaque-origin sandboxed one. This
+  // applies to any popup the previewed page opens (e.g. `window.open`), not just
+  // our rewritten links; that is acceptable because such a popup is a normal
+  // top-level context at its own origin and gains no extension/GitHub-session
+  // privileges — the security boundary (no `allow-same-origin` here) is intact.
   frame.setAttribute(
     "sandbox",
     "allow-scripts allow-popups allow-forms allow-popups-to-escape-sandbox"
