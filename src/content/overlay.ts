@@ -169,9 +169,13 @@ export function showPreview(
 function createLoadingElement(): HTMLElement {
   const el = document.createElement("div");
   el.className = "ghp-preview-loading";
+  // Announce the status to assistive tech; the spinner is decorative.
+  el.setAttribute("role", "status");
+  el.setAttribute("aria-live", "polite");
 
   const spinner = document.createElement("div");
   spinner.className = "ghp-preview-loading__spinner";
+  spinner.setAttribute("aria-hidden", "true");
   el.appendChild(spinner);
 
   const label = document.createElement("div");
