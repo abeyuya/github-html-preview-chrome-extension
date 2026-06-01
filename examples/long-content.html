@@ -211,10 +211,11 @@
 
     <h2 id="section-9">9. 既知の制限</h2>
     <p>
-      <code>&lt;link rel="stylesheet"&gt;</code> や <code>&lt;script src&gt;</code> で読み込む
-      相対パスの CSS / JS は、raw が <code>text/plain</code> + <code>nosniff</code> で返すため
-      ブラウザが適用を拒否します。スタイルや動的処理はインラインにするか、CDN の絶対 URL を
-      利用してください。
+      相対パスの <code>&lt;link rel="stylesheet"&gt;</code> は内容を取得して
+      <code>&lt;style&gt;</code> にインライン化されるため適用されます。一方
+      <code>&lt;script src&gt;</code> で読み込む相対パスの JS は、raw が
+      <code>text/plain</code> + <code>nosniff</code> で返すためブラウザが実行を拒否します。
+      動的処理はインラインにするか、CDN の絶対 URL を利用してください。
     </p>
     <p>
       また、短いコンテンツのページではプレビュー領域が既定のペイン高さで頭打ちになり、

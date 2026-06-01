@@ -6,7 +6,11 @@
  * content script: the sandbox CSP has no `base-uri` restriction, so injecting
  * a cross-origin <base> here does not trip github.com's `base-uri 'self'`.
  */
-export function resolveHtml(html: string, base: string): string {
+export function resolveHtml(
+  html: string,
+  base: string,
+  htmlBase: string
+): string {
   const doc = new DOMParser().parseFromString(html, "text/html");
 
   injectBase(doc, base);
@@ -16,6 +20,9 @@ export function resolveHtml(html: string, base: string): string {
   rewriteAttribute(doc, "script[src]", "src", base);
   rewriteAttribute(doc, "img[src]", "src", base);
   rewriteAttribute(doc, "source[src]", "src", base);
+  rewriteAnchors(doc, htmlBase);
+  inlineStylesheets(doc, base);
+  injectFragmentScroller(doc);
   injectHeightReporter(doc);
 
   return "<!DOCTYPE html>\n" + doc.documentElement.outerHTML;
@@ -56,6 +63,133 @@ function injectFetchProxy(doc: Document, base: string): void {
   const script = doc.createElement("script");
   script.textContent = fetchProxySource(scope);
   head.insertBefore(script, head.firstChild);
+}
+
+/**
+ * Turn the page's same-repo relative stylesheets into inline `<style>`. A
+ * relative `<link rel="stylesheet">` resolves to a raw.githubusercontent.com URL,
+ * but raw serves CSS as `text/plain` with `X-Content-Type-Options: nosniff`, so
+ * the browser refuses to apply it as a stylesheet and the page renders unstyled.
+ *
+ * Each in-scope stylesheet is handled in two parts:
+ *  1. Statically: its absolute URL is stashed on `data-ghp-href` and `href` is
+ *     removed, so the serialized srcdoc never triggers a (doomed) native
+ *     stylesheet load — avoiding a wasted request and a console error.
+ *  2. At runtime: the injected script re-fetches each stashed URL through the
+ *     fetch proxy (so private repos work) and inlines the bytes as `<style>`,
+ *     sidestepping the content-type check. Relative `url(...)` references inside
+ *     the CSS are rewritten to absolute URLs against the stylesheet's own
+ *     location first, because an inline `<style>` would otherwise resolve them
+ *     against the document base (the HTML file's directory) rather than the CSS
+ *     file's directory.
+ *
+ * Out-of-scope stylesheets (e.g. a CDN) keep their `href` and load natively.
+ */
+function inlineStylesheets(doc: Document, base: string): void {
+  const scope = rawScopeFromBase(base);
+  if (!scope) return;
+
+  let any = false;
+  for (const link of Array.from(
+    doc.querySelectorAll('link[rel~="stylesheet"][href]')
+  )) {
+    const href = link.getAttribute("href");
+    if (!href) continue;
+    let abs: string;
+    try {
+      abs = new URL(href, base).href;
+    } catch {
+      continue;
+    }
+    if (!abs.startsWith(scope)) continue; // leave CDN / out-of-scope native
+    link.setAttribute("data-ghp-href", abs);
+    link.removeAttribute("href"); // stop the browser's doomed native load
+    any = true;
+  }
+  if (!any) return;
+
+  const head = doc.head;
+  if (!head) return;
+  const script = doc.createElement("script");
+  script.textContent = `(function () {
+  function absolutizeUrls(css, baseUrl) {
+    return css.replace(/url\\(\\s*(['"]?)([^'")]+)\\1\\s*\\)/g, function (m, q, u) {
+      var t = u.trim();
+      if (t === "" || /^(?:[a-z][a-z0-9+.-]*:|\\/\\/|#)/i.test(t)) return m;
+      try { return "url(" + q + new URL(t, baseUrl).href + q + ")"; }
+      catch (e) { return m; }
+    });
+  }
+  function inline(link) {
+    var href = link.getAttribute("data-ghp-href");
+    if (!href) return;
+    fetch(href).then(function (r) {
+      if (!r.ok) throw new Error("status " + r.status);
+      return r.text();
+    }).then(function (css) {
+      var style = document.createElement("style");
+      if (link.media) style.media = link.media;
+      style.textContent = absolutizeUrls(css, href);
+      if (link.parentNode) link.parentNode.replaceChild(style, link);
+    }).catch(function () {});
+  }
+  function run() {
+    var links = document.querySelectorAll("link[data-ghp-href]");
+    for (var i = 0; i < links.length; i++) inline(links[i]);
+  }
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", run);
+  } else {
+    run();
+  }
+})();`;
+  // Runs after the fetch proxy (inserted at head start) so its proxied fetch is
+  // already in place; appended so it sees the document's <link> elements.
+  head.appendChild(script);
+}
+
+/**
+ * Inject a delegated click handler that scrolls to in-page fragment targets
+ * (`<a href="#id">`) instead of navigating. The injected `<base>` points at
+ * raw.githubusercontent.com, so a bare fragment link would otherwise resolve to
+ * a cross-document raw URL and navigate away from the preview. Handling the
+ * click directly keeps fragment links (tables of contents, "back to top", etc.)
+ * working regardless of the base.
+ */
+function injectFragmentScroller(doc: Document): void {
+  const script = doc.createElement("script");
+  script.textContent = `(function () {
+  document.addEventListener("click", function (e) {
+    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey ||
+        e.shiftKey || e.altKey) return;
+    var node = e.target;
+    var a = node && node.closest ? node.closest("a[href]") : null;
+    if (!a) return;
+    var href = a.getAttribute("href");
+    if (!href || href.charAt(0) !== "#") return;
+    e.preventDefault();
+    var raw = href.slice(1);
+    if (raw === "") { window.scrollTo(0, 0); return; }
+    // Match the browser's own fragment lookup order: the literal fragment
+    // first, then its percent-decoded form. Guard the decode so a malformed
+    // escape (e.g. "#50%off") does not throw and silently swallow the click.
+    var ids = [raw];
+    try {
+      var decoded = decodeURIComponent(raw);
+      if (decoded !== raw) ids.push(decoded);
+    } catch (_) {}
+    var target = null;
+    for (var i = 0; i < ids.length && !target; i++) {
+      target = document.getElementById(ids[i]);
+      if (!target) {
+        var named = document.getElementsByName(ids[i]);
+        target = named && named.length ? named[0] : null;
+      }
+    }
+    if (target) target.scrollIntoView();
+  });
+})();`;
+  (doc.body ?? doc.documentElement).appendChild(script);
 }
 
 // Posts the rendered document height up to the sandbox page so the overlay
@@ -186,6 +320,33 @@ function rewriteAttribute(
     if (!value || !isRelative(value)) continue;
     try {
       el.setAttribute(attr, new URL(value, base).href);
+    } catch {
+      // Leave the original value if it cannot be resolved.
+    }
+  }
+}
+
+/**
+ * Rewrite relative `<a>` / `<area>` links to absolute github.com blob URLs and
+ * make them open in a new tab.
+ *
+ * Without this, the injected `<base>` (which points at raw.githubusercontent.com
+ * so subresources resolve) also governs link navigation, so a relative link like
+ * `../other.html` resolves to a raw plain-text URL and clicking it breaks the
+ * preview. Resolving against the blob base instead lands the user on the linked
+ * file's GitHub page (where it can be previewed again). `target="_blank"` (with
+ * the iframe's `allow-popups-to-escape-sandbox`) opens it as a normal tab rather
+ * than navigating the opaque-origin sandbox to it. Pure-fragment links (`#id`)
+ * are left to `injectFragmentScroller`.
+ */
+function rewriteAnchors(doc: Document, htmlBase: string): void {
+  for (const el of Array.from(doc.querySelectorAll("a[href], area[href]"))) {
+    const value = el.getAttribute("href");
+    if (!value || !isRelative(value)) continue;
+    try {
+      el.setAttribute("href", new URL(value, htmlBase).href);
+      el.setAttribute("target", "_blank");
+      el.setAttribute("rel", "noopener noreferrer");
     } catch {
       // Leave the original value if it cannot be resolved.
     }

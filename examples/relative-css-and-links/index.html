@@ -6,57 +6,39 @@
     <title>Relative CSS &amp; Links Sample</title>
 
     <!--
-      ↓ 外部ファイルを「相対パス」で読み込む。
-      拡張機能はこれを raw.githubusercontent.com の URL に書き換えるが、
-      raw は CSS を text/plain + nosniff で返すため、ブラウザがスタイルシート
-      として適用するのを拒否する。→ 結果として CSS が効かない。
+      外部ファイルを「相対パス」で読み込む。
+      拡張機能はこの相対パスを raw.githubusercontent.com の URL に解決したうえで、
+      その内容を取得して <style> としてインライン化する。これにより、raw が CSS を
+      text/plain + nosniff で返してブラウザが <link> 適用を拒否する問題を回避し、
+      外部 CSS が正しく反映される。
     -->
     <link rel="stylesheet" href="./styles.css" />
-
-    <!--
-      比較用の最小インラインスタイル。
-      外部 styles.css が適用されていれば派手な見た目になり、適用されていなければ
-      この素朴なインラインスタイルだけが効いている状態になるので、
-      「外部 CSS だけが反映されていない」ことを一目で判別できる。
-    -->
-    <style>
-      body {
-        font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-        margin: 0;
-        padding: 2rem;
-        line-height: 1.6;
-      }
-    </style>
   </head>
   <body>
-    <h1>相対 CSS / 相対リンクの再現サンプル</h1>
+    <h1>相対 CSS / 相対リンクのサンプル</h1>
 
     <p>
-      このページは、外部 CSS とページ間リンクをいずれも
-      <strong>相対パス</strong>で参照したときに起きる 2 つの問題を再現します。
+      外部 CSS とページ間リンクをいずれも <strong>相対パス</strong>で参照したときに、
+      拡張機能がそれらを正しく扱えることを確認するサンプルです。
     </p>
 
-    <h2>① CSS が反映されない</h2>
+    <h2>① 外部 CSS（相対パス）が反映される</h2>
     <p>
       <code>&lt;head&gt;</code> で <code>&lt;link rel="stylesheet" href="./styles.css"&gt;</code>
       を読み込んでいます。拡張機能はこの相対パスを
-      <code>raw.githubusercontent.com</code> 配下の URL に解決しますが、raw は CSS を
-      <code>Content-Type: text/plain</code> + <code>X-Content-Type-Options: nosniff</code>
-      で返すため、ブラウザがスタイルシートとして適用するのを拒否します。
+      <code>raw.githubusercontent.com</code> 配下の URL に解決し、内容を取得して
+      <code>&lt;style&gt;</code> としてインライン化します。
     </p>
     <p class="badge">
-      期待: 外部 CSS が効いていれば、このボックスは枠線付き・色付きで表示されます。<br />
-      実際（拡張機能のプレビュー）: 外部 CSS が無視され、素のインラインスタイルだけの
-      見た目になります。
+      この行が枠線付き・色付き（緑系）で表示されていれば、外部 CSS が正しく適用されています。
     </p>
 
-    <h2>② リンクが壊れる</h2>
+    <h2>② 相対リンクが正しく遷移する</h2>
     <p>
-      拡張機能はプレビュー HTML に
-      <code>&lt;base href="https://raw.githubusercontent.com/.../"&gt;</code>
-      を注入します。そのため、下記の相対 <code>&lt;a&gt;</code> リンクはクリック時に
-      <code>raw.githubusercontent.com</code> のプレーンテキスト URL（または 404）に
-      解決され、GitHub の blob プレビューページには遷移しません。
+      拡張機能は相対 <code>&lt;a&gt;</code> リンクを、対応する
+      <strong>github.com の blob ページ</strong>の URL に書き換え、新しいタブで開きます。
+      これにより raw の生ファイルに飛んでしまう問題を回避し、リンク先のページを
+      そのままプレビューし直せます。
     </p>
     <ul>
       <li>
@@ -69,9 +51,17 @@
       </li>
     </ul>
     <p class="note">
-      期待: GitHub 上の対応する blob ページ（プレビュー可能なページ）に遷移する。<br />
-      実際（拡張機能のプレビュー）: <code>raw.githubusercontent.com</code> の生ファイルに
-      遷移してしまい、プレビューが続けられません。
+      クリックすると、対応する GitHub 上の blob ページが新しいタブで開きます
+      （<code>raw.githubusercontent.com</code> の生ファイルではありません）。
     </p>
+
+    <h2>③ ページ内アンカーが機能する</h2>
+    <p>
+      ページ内アンカー（<code>#id</code>）も、注入される <code>&lt;base&gt;</code> に
+      引きずられて外部へ遷移することなく、同一ページ内でスクロールします。
+    </p>
+    <p><a href="#bottom">▼ ページ末尾へ</a></p>
+    <div style="height: 60vh"></div>
+    <p id="bottom" class="note">ここがページ末尾のアンカー (<code>#bottom</code>) です。</p>
   </body>
 </html>

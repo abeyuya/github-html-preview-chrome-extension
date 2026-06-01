@@ -1,11 +1,15 @@
-import { authenticatedRawUrl, type BlobLocation } from "./resolvePaths";
+import {
+  authenticatedRawUrl,
+  blobBaseUrl,
+  type BlobLocation,
+} from "./resolvePaths";
 
 const SANDBOX_URL = chrome.runtime.getURL("src/sandbox/index.html");
 
 const OVERLAY_ID = "ghp-preview-overlay";
 
 let overlay: HTMLIFrameElement | null = null;
-let pending: { html: string; base: string } | null = null;
+let pending: { html: string; base: string; htmlBase: string } | null = null;
 let currentLocation: BlobLocation | null = null;
 let hiddenElements: { el: HTMLElement; previousDisplay: string }[] = [];
 let messageListener: ((event: MessageEvent) => void) | null = null;
@@ -57,7 +61,7 @@ export function showPreview(
   loc: BlobLocation
 ): void {
   hidePreview();
-  pending = { html, base };
+  pending = { html, base, htmlBase: blobBaseUrl(loc) };
   currentLocation = loc;
 
   overlay = document.createElement("iframe");
@@ -77,6 +81,7 @@ export function showPreview(
           type: "render",
           html: pending.html,
           base: pending.base,
+          htmlBase: pending.htmlBase,
         },
         "*"
       );

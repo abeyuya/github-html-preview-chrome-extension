@@ -5,6 +5,7 @@ interface RenderMessage {
   type: "render";
   html: string;
   base: string;
+  htmlBase: string;
 }
 
 function isRenderMessage(data: unknown): data is RenderMessage {
@@ -14,7 +15,8 @@ function isRenderMessage(data: unknown): data is RenderMessage {
     (data as RenderMessage).source === "github-html-preview" &&
     (data as RenderMessage).type === "render" &&
     typeof (data as RenderMessage).html === "string" &&
-    typeof (data as RenderMessage).base === "string"
+    typeof (data as RenderMessage).base === "string" &&
+    typeof (data as RenderMessage).htmlBase === "string"
   );
 }
 
@@ -30,7 +32,17 @@ function render(html: string): void {
   // same-origin access to GitHub), and "allow-same-origin" is intentionally
   // omitted so the framed content cannot drop its own sandbox; the opaque
   // origin still loads CORS-enabled assets from raw.githubusercontent.com.
-  frame.setAttribute("sandbox", "allow-scripts allow-popups allow-forms");
+  // `allow-popups-to-escape-sandbox` lets links the preview opens in a new tab
+  // (rewritten relative `<a>` links target github.com's blob view) load as a
+  // normal, un-sandboxed page rather than an opaque-origin sandboxed one. This
+  // applies to any popup the previewed page opens (e.g. `window.open`), not just
+  // our rewritten links; that is acceptable because such a popup is a normal
+  // top-level context at its own origin and gains no extension/GitHub-session
+  // privileges — the security boundary (no `allow-same-origin` here) is intact.
+  frame.setAttribute(
+    "sandbox",
+    "allow-scripts allow-popups allow-forms allow-popups-to-escape-sandbox"
+  );
   frame.srcdoc = html;
   document.body.appendChild(frame);
 }
@@ -87,7 +99,7 @@ window.addEventListener("message", (event: MessageEvent) => {
   }
 
   if (!isRenderMessage(event.data)) return;
-  render(resolveHtml(event.data.html, event.data.base));
+  render(resolveHtml(event.data.html, event.data.base, event.data.htmlBase));
 });
 
 // Tell the content script we are ready to receive the HTML.

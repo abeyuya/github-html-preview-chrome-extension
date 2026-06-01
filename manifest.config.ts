@@ -29,7 +29,7 @@ export default defineManifest({
   // never for extension_pages.
   content_security_policy: {
     sandbox:
-      "sandbox allow-scripts allow-popups allow-forms; " +
+      "sandbox allow-scripts allow-popups allow-forms allow-popups-to-escape-sandbox; " +
       "script-src * 'unsafe-inline' 'unsafe-eval' data: blob:; " +
       "style-src * 'unsafe-inline' data:; " +
       "img-src * data: blob:; " +
