@@ -9,7 +9,8 @@
 export function resolveHtml(
   html: string,
   base: string,
-  htmlBase: string
+  htmlBase: string,
+  cssContents: Record<string, string> = {}
 ): string {
   const doc = new DOMParser().parseFromString(html, "text/html");
 
@@ -21,7 +22,7 @@ export function resolveHtml(
   rewriteAttribute(doc, "img[src]", "src", base);
   rewriteAttribute(doc, "source[src]", "src", base);
   rewriteAnchors(doc, htmlBase);
-  inlineStylesheets(doc, base);
+  inlineStylesheets(doc, base, cssContents);
   injectFragmentScroller(doc);
   injectHeightReporter(doc);
 
@@ -66,30 +67,53 @@ function injectFetchProxy(doc: Document, base: string): void {
 }
 
 /**
+ * Rewrite relative `url(...)` references in a stylesheet to absolute URLs against
+ * the stylesheet's own location. When CSS moves from a `<link>` into an inline
+ * `<style>`, its relative `url()`s would otherwise resolve against the document
+ * base (the HTML file's directory) instead of the CSS file's directory.
+ */
+function absolutizeCssUrls(css: string, baseUrl: string): string {
+  return css.replace(
+    /url\(\s*(['"]?)([^'")]+)\1\s*\)/g,
+    (m, quote: string, raw: string) => {
+      const t = raw.trim();
+      if (t === "" || /^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(t)) return m;
+      try {
+        return `url(${quote}${new URL(t, baseUrl).href}${quote})`;
+      } catch {
+        return m;
+      }
+    }
+  );
+}
+
+/**
  * Turn the page's same-repo relative stylesheets into inline `<style>`. A
  * relative `<link rel="stylesheet">` resolves to a raw.githubusercontent.com URL,
  * but raw serves CSS as `text/plain` with `X-Content-Type-Options: nosniff`, so
  * the browser refuses to apply it as a stylesheet and the page renders unstyled.
  *
- * Each in-scope stylesheet is handled in two parts:
- *  1. Statically: its absolute URL is stashed on `data-ghp-href` and `href` is
- *     removed, so the serialized srcdoc never triggers a (doomed) native
- *     stylesheet load — avoiding a wasted request and a console error.
- *  2. At runtime: the injected script re-fetches each stashed URL through the
- *     fetch proxy (so private repos work) and inlines the bytes as `<style>`,
- *     sidestepping the content-type check. Relative `url(...)` references inside
- *     the CSS are rewritten to absolute URLs against the stylesheet's own
- *     location first, because an inline `<style>` would otherwise resolve them
- *     against the document base (the HTML file's directory) rather than the CSS
- *     file's directory.
+ * For each in-scope stylesheet `href` is removed (so the serialized srcdoc never
+ * triggers a doomed native load) and the CSS is inlined as `<style>`:
+ *  - If the content script prefetched it (`cssContents[absUrl]`), it is inlined
+ *    synchronously here, so the very first paint of the preview is already
+ *    styled — no flash of unstyled content.
+ *  - Otherwise its absolute URL is stashed on `data-ghp-href` and an injected
+ *    script re-fetches it through the fetch proxy at runtime as a fallback.
  *
- * Out-of-scope stylesheets (e.g. a CDN) keep their `href` and load natively.
+ * Relative `url(...)` references are absolutized against the stylesheet's own
+ * location in both paths. Out-of-scope stylesheets (e.g. a CDN) keep their
+ * `href` and load natively.
  */
-function inlineStylesheets(doc: Document, base: string): void {
+function inlineStylesheets(
+  doc: Document,
+  base: string,
+  cssContents: Record<string, string>
+): void {
   const scope = rawScopeFromBase(base);
   if (!scope) return;
 
-  let any = false;
+  let needsFallback = false;
   for (const link of Array.from(
     doc.querySelectorAll('link[rel~="stylesheet"][href]')
   )) {
@@ -102,11 +126,22 @@ function inlineStylesheets(doc: Document, base: string): void {
       continue;
     }
     if (!abs.startsWith(scope)) continue; // leave CDN / out-of-scope native
-    link.setAttribute("data-ghp-href", abs);
+
     link.removeAttribute("href"); // stop the browser's doomed native load
-    any = true;
+
+    const prefetched = cssContents[abs];
+    if (typeof prefetched === "string") {
+      const style = doc.createElement("style");
+      const media = link.getAttribute("media");
+      if (media) style.setAttribute("media", media);
+      style.textContent = absolutizeCssUrls(prefetched, abs);
+      link.parentNode?.replaceChild(style, link);
+    } else {
+      link.setAttribute("data-ghp-href", abs);
+      needsFallback = true;
+    }
   }
-  if (!any) return;
+  if (!needsFallback) return;
 
   const head = doc.head;
   if (!head) return;

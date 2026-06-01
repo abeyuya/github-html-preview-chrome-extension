@@ -6,6 +6,8 @@ interface RenderMessage {
   html: string;
   base: string;
   htmlBase: string;
+  /** Prefetched stylesheet contents keyed by absolute raw URL. */
+  cssContents: Record<string, string>;
 }
 
 function isRenderMessage(data: unknown): data is RenderMessage {
@@ -16,7 +18,9 @@ function isRenderMessage(data: unknown): data is RenderMessage {
     (data as RenderMessage).type === "render" &&
     typeof (data as RenderMessage).html === "string" &&
     typeof (data as RenderMessage).base === "string" &&
-    typeof (data as RenderMessage).htmlBase === "string"
+    typeof (data as RenderMessage).htmlBase === "string" &&
+    typeof (data as RenderMessage).cssContents === "object" &&
+    (data as RenderMessage).cssContents !== null
   );
 }
 
@@ -99,7 +103,14 @@ window.addEventListener("message", (event: MessageEvent) => {
   }
 
   if (!isRenderMessage(event.data)) return;
-  render(resolveHtml(event.data.html, event.data.base, event.data.htmlBase));
+  render(
+    resolveHtml(
+      event.data.html,
+      event.data.base,
+      event.data.htmlBase,
+      event.data.cssContents
+    )
+  );
 });
 
 // Tell the content script we are ready to receive the HTML.
