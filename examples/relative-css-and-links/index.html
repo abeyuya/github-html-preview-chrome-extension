@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Relative CSS &amp; Links Sample</title>
+
+    <!--
+      ↓ 外部ファイルを「相対パス」で読み込む。
+      拡張機能はこれを raw.githubusercontent.com の URL に書き換えるが、
+      raw は CSS を text/plain + nosniff で返すため、ブラウザがスタイルシート
+      として適用するのを拒否する。→ 結果として CSS が効かない。
+    -->
+    <link rel="stylesheet" href="./styles.css" />
+
+    <!--
+      比較用の最小インラインスタイル。
+      外部 styles.css が適用されていれば派手な見た目になり、適用されていなければ
+      この素朴なインラインスタイルだけが効いている状態になるので、
+      「外部 CSS だけが反映されていない」ことを一目で判別できる。
+    -->
+    <style>
+      body {
+        font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+        margin: 0;
+        padding: 2rem;
+        line-height: 1.6;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>相対 CSS / 相対リンクの再現サンプル</h1>
+
+    <p>
+      このページは、外部 CSS とページ間リンクをいずれも
+      <strong>相対パス</strong>で参照したときに起きる 2 つの問題を再現します。
+    </p>
+
+    <h2>① CSS が反映されない</h2>
+    <p>
+      <code>&lt;head&gt;</code> で <code>&lt;link rel="stylesheet" href="./styles.css"&gt;</code>
+      を読み込んでいます。拡張機能はこの相対パスを
+      <code>raw.githubusercontent.com</code> 配下の URL に解決しますが、raw は CSS を
+      <code>Content-Type: text/plain</code> + <code>X-Content-Type-Options: nosniff</code>
+      で返すため、ブラウザがスタイルシートとして適用するのを拒否します。
+    </p>
+    <p class="badge">
+      期待: 外部 CSS が効いていれば、このボックスは枠線付き・色付きで表示されます。<br />
+      実際（拡張機能のプレビュー）: 外部 CSS が無視され、素のインラインスタイルだけの
+      見た目になります。
+    </p>
+
+    <h2>② リンクが壊れる</h2>
+    <p>
+      拡張機能はプレビュー HTML に
+      <code>&lt;base href="https://raw.githubusercontent.com/.../"&gt;</code>
+      を注入します。そのため、下記の相対 <code>&lt;a&gt;</code> リンクはクリック時に
+      <code>raw.githubusercontent.com</code> のプレーンテキスト URL（または 404）に
+      解決され、GitHub の blob プレビューページには遷移しません。
+    </p>
+    <ul>
+      <li>
+        同ディレクトリの兄弟ページ:
+        <a href="./page-2.html">./page-2.html</a>
+      </li>
+      <li>
+        親ディレクトリのファイル:
+        <a href="../README.md">../README.md</a>
+      </li>
+    </ul>
+    <p class="note">
+      期待: GitHub 上の対応する blob ページ（プレビュー可能なページ）に遷移する。<br />
+      実際（拡張機能のプレビュー）: <code>raw.githubusercontent.com</code> の生ファイルに
+      遷移してしまい、プレビューが続けられません。
+    </p>
+  </body>
+</html>
