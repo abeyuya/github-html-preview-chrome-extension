@@ -19,8 +19,6 @@ const PREFETCH_TIMEOUT_MS = 3000;
 let overlay: HTMLIFrameElement | null = null;
 // Wraps the overlay iframe so the loading indicator can be layered over it.
 let container: HTMLElement | null = null;
-// Loading indicator shown until the preview first reports rendered content.
-let loadingEl: HTMLElement | null = null;
 // Safety timer that hides the loading indicator even if no content-height
 // message ever arrives (e.g. a page whose script never lets it report height).
 let revealTimer: ReturnType<typeof setTimeout> | null = null;
@@ -132,11 +130,15 @@ export function showPreview(
     if (
       data.type === "content-height" &&
       typeof data.height === "number" &&
-      overlay !== null &&
-      data.height > 0
+      overlay !== null
     ) {
+      // The first height report doubles as the "rendered" signal, so reveal
+      // even when the height is 0 (a near-empty page) to avoid leaving the
+      // spinner up until the fallback timer. Only resize on a positive height.
       revealPreview();
-      overlay.style.height = `${data.height}px`;
+      if (data.height > 0) {
+        overlay.style.height = `${data.height}px`;
+      }
     }
   };
   window.addEventListener("message", messageListener);
@@ -153,9 +155,8 @@ export function showPreview(
   // laid out underneath, so it can render and report its height while covered).
   container = document.createElement("div");
   container.className = "ghp-preview-container";
-  loadingEl = createLoadingElement();
   container.appendChild(overlay);
-  container.appendChild(loadingEl);
+  container.appendChild(createLoadingElement());
   anchor.parentElement?.insertBefore(container, anchor);
 
   revealTimer = setTimeout(revealPreview, REVEAL_FALLBACK_MS);
@@ -187,10 +188,7 @@ function revealPreview(): void {
     clearTimeout(revealTimer);
     revealTimer = null;
   }
-  if (loadingEl) {
-    loadingEl.remove();
-    loadingEl = null;
-  }
+  container?.querySelector(".ghp-preview-loading")?.remove();
 }
 
 /**
@@ -294,7 +292,6 @@ export function hidePreview(): void {
     clearTimeout(revealTimer);
     revealTimer = null;
   }
-  loadingEl = null;
   // Removing the container takes the iframe (and loading indicator) with it.
   if (container) {
     container.remove();

@@ -49,9 +49,6 @@
 .ghp-preview-container {
   position: relative;
   width: 100%;
-  /* Inherited pointer-events: none (see #ghp-preview-overlay); restore it so
-     the loading overlay and iframe are interactive. */
-  pointer-events: auto;
 }
 
 /* Loading indicator layered over the iframe until the preview has rendered.
@@ -69,6 +66,12 @@
   color: var(--fgColor-muted, #59636e);
   font-size: 13px;
   font-weight: 500;
+}
+
+.ghp-preview-loading__label {
+  max-width: 80%;
+  text-align: center;
+  line-height: 1.4;
 }
 
 .ghp-preview-loading__spinner {
