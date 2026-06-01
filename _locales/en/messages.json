@@ -13,5 +13,8 @@
   },
   "previewTitle": {
     "message": "Toggle rendered HTML preview"
+  },
+  "loadingPreview": {
+    "message": "Rendering preview…"
   }
 }

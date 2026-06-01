@@ -45,3 +45,49 @@
   border: 0;
   background: #fff;
 }
+
+.ghp-preview-container {
+  position: relative;
+  width: 100%;
+  /* Inherited pointer-events: none (see #ghp-preview-overlay); restore it so
+     the loading overlay and iframe are interactive. */
+  pointer-events: auto;
+}
+
+/* Loading indicator layered over the iframe until the preview has rendered.
+   The iframe stays laid out underneath (so it can report its height); this
+   opaque layer simply hides the blank frame until content is ready. */
+.ghp-preview-loading {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  background: var(--bgColor-default, #fff);
+  color: var(--fgColor-muted, #59636e);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.ghp-preview-loading__spinner {
+  width: 28px;
+  height: 28px;
+  border: 3px solid var(--borderColor-muted, rgba(31, 35, 40, 0.15));
+  border-top-color: var(--bgColor-accent-emphasis, #0969da);
+  border-radius: 50%;
+  animation: ghp-preview-spin 0.8s linear infinite;
+}
+
+@keyframes ghp-preview-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ghp-preview-loading__spinner {
+    animation-duration: 2.4s;
+  }
+}

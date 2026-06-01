@@ -3,6 +3,7 @@ import {
   blobBaseUrl,
   type BlobLocation,
 } from "./resolvePaths";
+import { t } from "../i18n";
 
 const SANDBOX_URL = chrome.runtime.getURL("src/sandbox/index.html");
 
@@ -16,6 +17,13 @@ const OVERLAY_ID = "ghp-preview-overlay";
 const PREFETCH_TIMEOUT_MS = 3000;
 
 let overlay: HTMLIFrameElement | null = null;
+// Wraps the overlay iframe so the loading indicator can be layered over it.
+let container: HTMLElement | null = null;
+// Loading indicator shown until the preview first reports rendered content.
+let loadingEl: HTMLElement | null = null;
+// Safety timer that hides the loading indicator even if no content-height
+// message ever arrives (e.g. a page whose script never lets it report height).
+let revealTimer: ReturnType<typeof setTimeout> | null = null;
 let pending: { html: string; base: string; htmlBase: string } | null = null;
 // Same-repo stylesheet contents, fetched before render so the previewed HTML
 // can be styled on first paint (no flash of unstyled content). Keyed by the
@@ -24,6 +32,11 @@ let pendingCss: Promise<Record<string, string>> | null = null;
 let currentLocation: BlobLocation | null = null;
 let hiddenElements: { el: HTMLElement; previousDisplay: string }[] = [];
 let messageListener: ((event: MessageEvent) => void) | null = null;
+
+// Reveal the preview at most this long after showing it, even if no rendered
+// content height has been reported yet, so the loading indicator can never get
+// stuck on screen.
+const REVEAL_FALLBACK_MS = 10000;
 
 // GitHub's React blob view layers a transparent textarea over the highlighted
 // code so the source can be selected and copied. It is not a descendant of the
@@ -113,13 +126,16 @@ export function showPreview(
     }
 
     // Grow the overlay to fit the rendered content so long pages are not
-    // clipped at the default viewport-based height.
+    // clipped at the default viewport-based height. The first content height is
+    // also our signal that the preview has rendered, so drop the loading
+    // indicator then (the CSS is already inlined, so the content is styled).
     if (
       data.type === "content-height" &&
       typeof data.height === "number" &&
       overlay !== null &&
       data.height > 0
     ) {
+      revealPreview();
       overlay.style.height = `${data.height}px`;
     }
   };
@@ -132,7 +148,49 @@ export function showPreview(
   for (const el of findSelectionOverlays()) {
     hideElement(el);
   }
-  anchor.parentElement?.insertBefore(overlay, anchor);
+
+  // Wrap the iframe so the loading indicator can sit over it (the iframe stays
+  // laid out underneath, so it can render and report its height while covered).
+  container = document.createElement("div");
+  container.className = "ghp-preview-container";
+  loadingEl = createLoadingElement();
+  container.appendChild(overlay);
+  container.appendChild(loadingEl);
+  anchor.parentElement?.insertBefore(container, anchor);
+
+  revealTimer = setTimeout(revealPreview, REVEAL_FALLBACK_MS);
+}
+
+/**
+ * Build the loading indicator (spinner + label) shown over the preview until it
+ * has rendered. Styled by `.ghp-preview-loading*` rules in content.css.
+ */
+function createLoadingElement(): HTMLElement {
+  const el = document.createElement("div");
+  el.className = "ghp-preview-loading";
+
+  const spinner = document.createElement("div");
+  spinner.className = "ghp-preview-loading__spinner";
+  el.appendChild(spinner);
+
+  const label = document.createElement("div");
+  label.className = "ghp-preview-loading__label";
+  label.textContent = t("loadingPreview");
+  el.appendChild(label);
+
+  return el;
+}
+
+/** Remove the loading indicator, revealing the rendered preview underneath. */
+function revealPreview(): void {
+  if (revealTimer !== null) {
+    clearTimeout(revealTimer);
+    revealTimer = null;
+  }
+  if (loadingEl) {
+    loadingEl.remove();
+    loadingEl = null;
+  }
 }
 
 /**
@@ -232,10 +290,17 @@ export function hidePreview(): void {
     window.removeEventListener("message", messageListener);
     messageListener = null;
   }
-  if (overlay) {
-    overlay.remove();
-    overlay = null;
+  if (revealTimer !== null) {
+    clearTimeout(revealTimer);
+    revealTimer = null;
   }
+  loadingEl = null;
+  // Removing the container takes the iframe (and loading indicator) with it.
+  if (container) {
+    container.remove();
+    container = null;
+  }
+  overlay = null;
   for (const { el, previousDisplay } of hiddenElements) {
     el.style.display = previousDisplay;
   }
