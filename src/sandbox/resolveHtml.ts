@@ -71,6 +71,10 @@ function injectFetchProxy(doc: Document, base: string): void {
  * the stylesheet's own location. When CSS moves from a `<link>` into an inline
  * `<style>`, its relative `url()`s would otherwise resolve against the document
  * base (the HTML file's directory) instead of the CSS file's directory.
+ *
+ * NOTE: the runtime fallback script below contains an `absolutizeUrls` copy of
+ * this same logic (it runs as injected JS, so it cannot import this function).
+ * Keep the two in sync; both paths are covered by the verification harness.
  */
 function absolutizeCssUrls(css: string, baseUrl: string): string {
   return css.replace(

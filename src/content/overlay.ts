@@ -8,6 +8,13 @@ const SANDBOX_URL = chrome.runtime.getURL("src/sandbox/index.html");
 
 const OVERLAY_ID = "ghp-preview-overlay";
 
+// Cap how long the render waits on stylesheet prefetch. Since render is gated on
+// the prefetch (to style the first paint), a slow/hung stylesheet must not stall
+// the whole preview: on timeout we render without it, and resolveHtml's runtime
+// fallback fetches it inside the iframe instead (a brief flash for that sheet
+// only, rather than a blank preview).
+const PREFETCH_TIMEOUT_MS = 3000;
+
 let overlay: HTMLIFrameElement | null = null;
 let pending: { html: string; base: string; htmlBase: string } | null = null;
 // Same-repo stylesheet contents, fetched before render so the previewed HTML
@@ -203,12 +210,17 @@ async function prefetchStylesheets(
       }
       const target = authenticatedRawUrl(abs, loc);
       if (!target) return; // out of scope -> left to native loading
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), PREFETCH_TIMEOUT_MS);
       try {
-        const res = await fetch(target);
+        const res = await fetch(target, { signal: controller.signal });
         if (!res.ok) return;
         out[abs] = await res.text();
       } catch {
-        // Leave it out; resolveHtml's runtime fallback will retry.
+        // Timed out or failed: leave it out; resolveHtml's runtime fallback
+        // fetches it inside the iframe instead.
+      } finally {
+        clearTimeout(timer);
       }
     })
   );
